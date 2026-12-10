@@ -1,0 +1,23 @@
+--- a/src/render/rt64_framebuffer_renderer.cpp
++++ b/src/render/rt64_framebuffer_renderer.cpp
+@@ -603,8 +603,19 @@
+                 break;
+             };
+             case InstanceDrawCall::Type::FillRect: {
+-                const auto &clearRect = drawCall.clearRect;
++                // EWJ3D: a fill rect moved into the widescreen strip by a rect offset can start left of the target.
++                // A clear rectangle outside the target is invalid and Mali dropped the whole clear, so the sky's
++                // fill rects left the previous frames in place. Clip it to the target instead.
++                auto clearRect = drawCall.clearRect;
+                 RenderTarget *chosenTarget = (fbStorage->colorTarget != nullptr) ? fbStorage->colorTarget : fbStorage->depthTarget;
++                clearRect.rect.left = std::max(clearRect.rect.left, 0);
++                clearRect.rect.top = std::max(clearRect.rect.top, 0);
++                clearRect.rect.right = std::min(clearRect.rect.right, int32_t(chosenTarget->width));
++                clearRect.rect.bottom = std::min(clearRect.rect.bottom, int32_t(chosenTarget->height));
++                if ((clearRect.rect.left >= clearRect.rect.right) || (clearRect.rect.top >= clearRect.rect.bottom)) {
++                    break;
++                }
++
+                 bool rectCoversWholeTarget = (clearRect.rect.left == 0) && (clearRect.rect.top == 0) && (uint32_t(clearRect.rect.right) == chosenTarget->width) && (uint32_t(clearRect.rect.bottom) == chosenTarget->height);
+                 const RenderRect *clearRects = rectCoversWholeTarget ? nullptr : &clearRect.rect;
+                 uint32_t clearRectCount = rectCoversWholeTarget ? 0 : 1;

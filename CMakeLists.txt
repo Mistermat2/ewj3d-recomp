@@ -161,6 +161,7 @@ set (SOURCES
     ${CMAKE_SOURCE_DIR}/src/game/camera_hold.cpp
     ${CMAKE_SOURCE_DIR}/src/game/gfx_sync.cpp
     ${CMAKE_SOURCE_DIR}/src/game/widescreen_fixes.cpp
+    ${CMAKE_SOURCE_DIR}/src/game/sprite_depth.cpp
     ${CMAKE_SOURCE_DIR}/src/game/weapon_switch.cpp
     ${CMAKE_SOURCE_DIR}/src/game/config.cpp
     ${CMAKE_SOURCE_DIR}/src/game/recomp_api.cpp

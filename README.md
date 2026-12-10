@@ -119,6 +119,7 @@ On top of those, apply the patches in `patches-lib/` (each from inside the libra
 | `06-rt64-ewj3d` | Reports `dualSrcBlend` from the Vulkan device; one swap chain format for every pipeline (RGBA on Android, fixes swapped red/blue); texture upload synchronization for Mali (queue waits in every stage, CPU wait on the TMEM copy, texture snapshot after pending uploads, eviction that respects queued frames); black side margins outside the 4:3 picture in widescreen; full-width rectangle scissors widened like the 3D viewport; a bound on runaway display lists; MSAA without sample locations on Android. |
 | `07-N64ModernRuntime-ewj3d` | Counts the graphics tasks the renderer has read (`ewj3d_gfx_tasks_read`) and marks a task complete only after its display list was read. Used by `src/game/gfx_sync.cpp`. |
 | `08-RecompFrontend-ewj3d` | Launcher pipeline format on Android, controller GUID/mapping in the log, Android defaults (Original 2x resolution, render to RAM off, with a marker file to turn it back on). |
+| `09-rt64-clear-clip` | Clips fill-rect clears to the render target. A sky fill rect moved into the left widescreen strip started off-target, Mali dropped the clear and old frames stayed on screen. |
 
 Also in this tree:
 

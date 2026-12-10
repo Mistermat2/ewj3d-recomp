@@ -104,6 +104,12 @@ func = "game_draw"
 before_vram = 0x8003C68C
 text = "    { extern void ewj3d_particles_end(uint8_t* rdram, recomp_context* ctx); ewj3d_particles_end(rdram, ctx); }"
 
+# Marbles write depth (with an alpha threshold) so the blob shadows drawn after them stay behind them.
+[[patches.hook]]
+func = "particles_draw"
+before_vram = 0x80006124
+text = "    { extern void ewj3d_sprite_depth(uint8_t* rdram, recomp_context* ctx); ewj3d_sprite_depth(rdram, ctx); }"
+
 # Sky / 2D backdrop: tile past the 4:3 edges.
 [[patches.hook]]
 func = "backdrop_draw_layer"

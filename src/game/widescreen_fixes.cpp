@@ -188,10 +188,14 @@ extern "C" void ewj3d_particles_begin(uint8_t *rdram, recomp_context *ctx) {
     word(rdram, cursorPtr) = dl + write_rect_offset(rdram, dl, -widescreen().margin * 4, true);
 }
 
+extern "C" uint32_t ewj3d_sprite_depth_end(uint8_t *rdram, uint32_t cursor);
+
 extern "C" void ewj3d_particles_end(uint8_t *rdram, recomp_context *ctx) {
     const uint32_t cursorPtr = uint32_t(ctx->r16);
-    const uint32_t dl = word(rdram, cursorPtr);
-    word(rdram, cursorPtr) = dl + write_rect_offset(rdram, dl, 0, false);
+    uint32_t dl = word(rdram, cursorPtr);
+    dl += write_rect_offset(rdram, dl, 0, false);
+    dl += ewj3d_sprite_depth_end(rdram, dl); // sprite_depth.cpp
+    word(rdram, cursorPtr) = dl;
 }
 
 // ---------------------------------------------------------------------------------------------
