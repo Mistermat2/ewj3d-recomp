@@ -125,3 +125,6 @@ android/build/
 
 # Template CI workflows (desktop builds with secrets this project does not have)
 .github/workflows/
+
+# Local app icon made from the scraped game logo (not redistributable)
+android/app/src/debug/
