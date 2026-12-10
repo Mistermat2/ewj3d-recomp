@@ -20,13 +20,39 @@
 //    came out wrong. The hook loads the last row from the image's first line instead and moves its texture
 //    coordinates down one texel, which samples the same texels without touching the memory before the image.
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 #include "recomp.h"
+#include "ewj3d_support.h"
+#include "ultramodern/config.hpp"
 
 namespace {
-    // Horizontal room added on each side, in 320-wide screen pixels. 16:9 needs 53.3.
-    constexpr int32_t Margin = 64;
+    // How far the picture reaches past 4:3, from the window's shape and the Aspect Ratio setting.
+    // With "Original", or a window no wider than 4:3, every fix below does nothing.
+    struct Widescreen {
+        int32_t margin;    // room added on each side, in 320-wide screen pixels
+        float cullWiden;   // how much wider the 3D offscreen tests have to be
+        float spiralScale; // how much bigger the menu spiral has to be to keep its corners off screen
+    };
+
+    Widescreen widescreen() {
+        if (ultramodern::renderer::get_graphics_config().ar_option == ultramodern::renderer::AspectRatio::Original) {
+            return { 0, 1.0f, 1.0f };
+        }
+
+        // Width relative to 4:3: 1.33 for 16:9, 1.67 for 20:9.
+        const float ratio = ewj3d::window_aspect_ratio() / (4.0f / 3.0f);
+        if (ratio <= 1.0f) {
+            return { 0, 1.0f, 1.0f };
+        }
+
+        // Extra width per side (53.3 pixels at 16:9), rounded up to 16 pixels (64 at 16:9). The culls get 5% more so
+        // nothing pops right at the border (1.4 at 16:9), the spiral a little over the ratio (1.35 at 16:9).
+        const float extraPerSide = 320.0f * (ratio - 1.0f) / 2.0f;
+        return { int32_t(std::ceil(extraPerSide / 16.0f)) * 16, ratio * 1.05f, ratio * 1.0125f };
+    }
 
     // RT64 extended GBI (rt64_extended_gbi.h), F3DEX: hooks ride on G_SPNOOP (0x00).
     constexpr uint32_t HookMagic = 0x525464;
@@ -70,17 +96,17 @@ namespace {
 // 0x8007C7FC, after obj_draw_all's early exit: $s1 is the display list cursor.
 extern "C" void ewj3d_sprites_begin(uint8_t *rdram, recomp_context *ctx) {
     const uint32_t dl = uint32_t(ctx->r17);
-    ctx->r17 = int64_t(int32_t(dl + write_rect_offset(rdram, dl, -Margin * 4, true)));
+    ctx->r17 = int64_t(int32_t(dl + write_rect_offset(rdram, dl, -widescreen().margin * 4, true)));
 }
 
 // 0x8007D390: $f0 = x + radius, about to be tested against 0.
 extern "C" void ewj3d_sprites_cull_left(uint8_t *rdram, recomp_context *ctx) {
-    ctx->f0.fl += float(Margin);
+    ctx->f0.fl += float(widescreen().margin);
 }
 
 // 0x8007D3A8 and 0x8007D620: $v0 = screen width (D_800AF142), used for the right-hand test and for mirroring x.
 extern "C" void ewj3d_sprites_widen(uint8_t *rdram, recomp_context *ctx) {
-    ctx->r2 += Margin;
+    ctx->r2 += widescreen().margin;
 }
 
 // 0x8007DB84, obj_draw_all about to store its final display list cursor ($s1).
@@ -141,25 +167,25 @@ extern "C" void ewj3d_image_mesh_fix(uint8_t *rdram, recomp_context *ctx) {
 
 // particles_spawn_sprite 0x80080628: $f0 = x + radius, tested against 0.
 extern "C" void ewj3d_particles_cull_left(uint8_t *rdram, recomp_context *ctx) {
-    ctx->f0.fl += float(Margin);
+    ctx->f0.fl += float(widescreen().margin);
 }
 
 // particles_spawn_sprite 0x80080650: $f0 = x - radius, tested against the screen width.
 extern "C" void ewj3d_particles_cull_right(uint8_t *rdram, recomp_context *ctx) {
-    ctx->f0.fl -= float(Margin);
+    ctx->f0.fl -= float(widescreen().margin);
 }
 
 // particles_spawn_sprite 0x80080764: $a2/$a3 = left/right x in pixels, about to become quarter pixels.
 extern "C" void ewj3d_particles_shift(uint8_t *rdram, recomp_context *ctx) {
-    ctx->r6 = int64_t(int32_t(int32_t(ctx->r6) + Margin));
-    ctx->r7 = int64_t(int32_t(int32_t(ctx->r7) + Margin));
+    ctx->r6 = int64_t(int32_t(int32_t(ctx->r6) + widescreen().margin));
+    ctx->r7 = int64_t(int32_t(int32_t(ctx->r7) + widescreen().margin));
 }
 
 // game_draw 0x8003C684 (jal particles_draw) and 0x8003C68C (after it): $s0 = &display list cursor.
 extern "C" void ewj3d_particles_begin(uint8_t *rdram, recomp_context *ctx) {
     const uint32_t cursorPtr = uint32_t(ctx->r16);
     const uint32_t dl = word(rdram, cursorPtr);
-    word(rdram, cursorPtr) = dl + write_rect_offset(rdram, dl, -Margin * 4, true);
+    word(rdram, cursorPtr) = dl + write_rect_offset(rdram, dl, -widescreen().margin * 4, true);
 }
 
 extern "C" void ewj3d_particles_end(uint8_t *rdram, recomp_context *ctx) {
@@ -189,9 +215,9 @@ extern "C" void ewj3d_backdrop_begin(uint8_t *rdram, recomp_context *ctx) {
 
     const uint32_t cursorPtr = uint32_t(ctx->r4);
     const uint32_t dl = word(rdram, cursorPtr);
-    word(rdram, cursorPtr) = dl + write_rect_offset(rdram, dl, -Margin * 4, true);
+    word(rdram, cursorPtr) = dl + write_rect_offset(rdram, dl, -widescreen().margin * 4, true);
     savedScreenWidth = half(rdram, ScreenWidthAddr);
-    half(rdram, ScreenWidthAddr) = int16_t(savedScreenWidth + 2 * Margin);
+    half(rdram, ScreenWidthAddr) = int16_t(savedScreenWidth + 2 * widescreen().margin);
     backdropWidened = true;
 }
 
@@ -215,28 +241,25 @@ extern "C" void ewj3d_backdrop_end(uint8_t *rdram, recomp_context *ctx) {
 extern "C" void ewj3d_spinning_backdrop_scale(uint8_t *rdram, recomp_context *ctx) {
     const uint32_t obj = uint32_t(ctx->r5);
     if (byte(rdram, obj + 0xD4) != 0) {
-        ctx->f22.fl *= 1.35f;
+        ctx->f22.fl *= widescreen().spiralScale;
     }
 }
 
 // ---------------------------------------------------------------------------------------------
 // 3D offscreen tests made for 4:3. Both project with the game's 4:3 matrix and drop what falls
-// outside the clip range in x, so things at the widened edges vanished. Widen x by XWiden
-// (16:9 is 1.33x of 4:3; a bit more so nothing pops right at the border).
+// outside the clip range in x, so things at the widened edges vanished. Widen x by cullWiden
+// (1.4 at 16:9: the screen is 1.33x as wide as 4:3, plus a margin so nothing pops at the border).
 // ---------------------------------------------------------------------------------------------
-namespace {
-    constexpr float XWiden = 1.4f;
-}
 
 // water_draw_surface (really the level object visibility test) 0x80038F24, 0x80038FE0,
 // 0x800390A0, 0x8003915C: $f0 = -1.0 or +1.0, compared against a corner's projected x.
 extern "C" void ewj3d_level_cull_x(uint8_t *rdram, recomp_context *ctx) {
-    ctx->f0.fl *= XWiden;
+    ctx->f0.fl *= widescreen().cullWiden;
 }
 
 // obj_draw_all 0x8007CAC4: $f0 = the object's projected x, about to be tested against +-1.2.
 extern "C" void ewj3d_objects_cull_x(uint8_t *rdram, recomp_context *ctx) {
-    ctx->f0.fl /= XWiden;
+    ctx->f0.fl /= widescreen().cullWiden;
 }
 
 // ---------------------------------------------------------------------------------------------

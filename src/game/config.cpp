@@ -45,32 +45,29 @@ static void add_graphics_options(recomp::config::Config &config) {
 }
 
 static void set_control_defaults() {
-    using namespace recompinput;
-
-    // TODO default controls overrides
+    // The defaults come from recompinput's standard N64 mapping (see README, Controls).
 }
 
 static void set_control_descriptions() {
-    // @User Task: Set control descriptions for each game input. These descriptions will be shown in the UI when the
-    // user is rebinding controls, so they should be clear and concise.
-    recompinput::set_game_input_description(recompinput::GameInput::Y_AXIS_POS, "Add description");
-    recompinput::set_game_input_description(recompinput::GameInput::Y_AXIS_NEG, "Add description");
-    recompinput::set_game_input_description(recompinput::GameInput::X_AXIS_NEG, "Add description");
-    recompinput::set_game_input_description(recompinput::GameInput::X_AXIS_POS, "Add description");
-    recompinput::set_game_input_description(recompinput::GameInput::A,          "Add description");
-    recompinput::set_game_input_description(recompinput::GameInput::B,          "Add description");
-    recompinput::set_game_input_description(recompinput::GameInput::Z,          "Add description");
-    recompinput::set_game_input_description(recompinput::GameInput::L,          "Add description");
-    recompinput::set_game_input_description(recompinput::GameInput::R,          "Add description");
-    recompinput::set_game_input_description(recompinput::GameInput::START,      "Add description");
-    recompinput::set_game_input_description(recompinput::GameInput::C_UP,       "Add description");
-    recompinput::set_game_input_description(recompinput::GameInput::C_DOWN,     "Add description");
-    recompinput::set_game_input_description(recompinput::GameInput::C_LEFT,     "Add description");
-    recompinput::set_game_input_description(recompinput::GameInput::C_RIGHT,    "Add description");
-    recompinput::set_game_input_description(recompinput::GameInput::DPAD_UP,    "Add description");
-    recompinput::set_game_input_description(recompinput::GameInput::DPAD_DOWN,  "Add description");
-    recompinput::set_game_input_description(recompinput::GameInput::DPAD_LEFT,  "Add description");
-    recompinput::set_game_input_description(recompinput::GameInput::DPAD_RIGHT, "Add description");
+    // Shown in the controls menu while rebinding. Buttons whose role depends on the scene keep the N64 name.
+    recompinput::set_game_input_description(recompinput::GameInput::Y_AXIS_POS, "Move forward");
+    recompinput::set_game_input_description(recompinput::GameInput::Y_AXIS_NEG, "Move back");
+    recompinput::set_game_input_description(recompinput::GameInput::X_AXIS_NEG, "Move left");
+    recompinput::set_game_input_description(recompinput::GameInput::X_AXIS_POS, "Move right");
+    recompinput::set_game_input_description(recompinput::GameInput::A,          "N64 A button");
+    recompinput::set_game_input_description(recompinput::GameInput::B,          "N64 B button");
+    recompinput::set_game_input_description(recompinput::GameInput::Z,          "N64 Z trigger");
+    recompinput::set_game_input_description(recompinput::GameInput::L,          "N64 L button");
+    recompinput::set_game_input_description(recompinput::GameInput::R,          "Camera lock behind Jim; hold with C-Up to aim");
+    recompinput::set_game_input_description(recompinput::GameInput::START,      "Pause");
+    recompinput::set_game_input_description(recompinput::GameInput::C_UP,       "Aim (while holding R)");
+    recompinput::set_game_input_description(recompinput::GameInput::C_DOWN,     "N64 C-Down");
+    recompinput::set_game_input_description(recompinput::GameInput::C_LEFT,     "N64 C-Left");
+    recompinput::set_game_input_description(recompinput::GameInput::C_RIGHT,    "N64 C-Right");
+    recompinput::set_game_input_description(recompinput::GameInput::DPAD_UP,    "Next weapon");
+    recompinput::set_game_input_description(recompinput::GameInput::DPAD_DOWN,  "N64 D-Pad Down");
+    recompinput::set_game_input_description(recompinput::GameInput::DPAD_LEFT,  "N64 D-Pad Left");
+    recompinput::set_game_input_description(recompinput::GameInput::DPAD_RIGHT, "N64 D-Pad Right");
 }
 
 void ewj3d::init_config() {

@@ -60,14 +60,16 @@
 #include "SDL_syswm.h"
 #endif
 
-#include "../../lib/rt64/src/contrib/stb/stb_image.h"
 
 const std::string version_string = "0.1.0";
 
 template<typename... Ts>
 void exit_error(const char* str, Ts ...args) {
-    // TODO pop up an error
-    ((void)fprintf(stderr, str, args), ...);
+    // Log the error and show it, since on Android there is no console to read it from.
+    char message[1024];
+    snprintf(message, sizeof(message), str, args...);
+    fprintf(stderr, "%s", message);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Earthworm Jim 3D: Recompiled", message, nullptr);
     assert(false);
         
     ultramodern::error_handling::quick_exit(__FILE__, __LINE__, __FUNCTION__);
@@ -104,59 +106,17 @@ ultramodern::input::connected_device_info_t get_connected_device_info(int contro
     };
 }
 
-// TODO icon
-// #include "icon_bytes.h"
-
-#if defined(__gnu_linux__)
-bool SetImageAsIcon(const char* filename, SDL_Window* window)
-{
-    return true;
-// TODO icon
-//     // Read data
-//     int width, height, bytesPerPixel;
-//     void* data = stbi_load_from_memory(reinterpret_cast<const uint8_t*>(icon_bytes), sizeof(icon_bytes), &width, &height, &bytesPerPixel, 4);
-
-//     // Calculate pitch
-//     int pitch;
-//     pitch = width * 4;
-//     pitch = (pitch + 3) & ~3;
-
-//     // Setup relevance bitmask
-//     int Rmask, Gmask, Bmask, Amask;
-
-// #if SDL_BYTEORDER == SDL_LIL_ENDIAN
-//     Rmask = 0x000000FF;
-//     Gmask = 0x0000FF00;
-//     Bmask = 0x00FF0000;
-//     Amask = 0xFF000000;
-// #else
-//     Rmask = 0xFF000000;
-//     Gmask = 0x00FF0000;
-//     Bmask = 0x0000FF00;
-//     Amask = 0x000000FF;
-// #endif
-
-//     SDL_Surface* surface = nullptr;
-//     if (data != nullptr) {
-//         surface = SDL_CreateRGBSurfaceFrom(data, width, height, 32, pitch, Rmask, Gmask,
-//                             Bmask, Amask);
-//     }
-
-//     if (surface == nullptr) {   
-//         if (data != nullptr) {
-//             stbi_image_free(data);
-//         }
-//         return false;
-// 	} else {
-//         SDL_SetWindowIcon(window,surface);
-//         SDL_FreeSurface(surface);
-//         stbi_image_free(data);
-//         return true;
-//     }
-}
-#endif
-
 SDL_Window* window;
+
+float ewj3d::window_aspect_ratio() {
+    int width = 0;
+    int height = 0;
+    if (window != nullptr) {
+        SDL_GetWindowSize(window, &width, &height);
+    }
+
+    return ((width > 0) && (height > 0)) ? float(width) / float(height) : 16.0f / 9.0f;
+}
 
 ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callbacks_t::gfx_data_t) {
     uint32_t flags = SDL_WINDOW_RESIZABLE;
@@ -176,11 +136,6 @@ ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callbacks_t::
     SDL_SysWMinfo wmInfo;
     SDL_VERSION(&wmInfo.version);
     SDL_GetWindowWMInfo(window, &wmInfo);
-
-#if defined(__linux__)
-    // TODO icon
-    // SetImageAsIcon("icons/app.png", window);
-#endif
 
 #if defined(_WIN32)
     return ultramodern::renderer::WindowHandle{ wmInfo.info.win.window, GetCurrentThreadId() };
@@ -395,8 +350,6 @@ std::vector<recomp::GameEntry> supported_games = {
         .mod_game_id = "ewj3d",
         // The game only talks to the cartridge EEPROM (osEepromRead/osEepromWrite).
         .save_type = recomp::SaveType::Eep4k,
-        // TODO icon
-        // .thumbnail_bytes = std::span<const char>(icon_bytes),
         .is_enabled = true,
         .decompression_routine = nullptr,
         .has_compressed_code = false,
@@ -406,7 +359,6 @@ std::vector<recomp::GameEntry> supported_games = {
     },
 };
 
-// TODO: move somewhere else
 namespace ewj3d {
     std::string get_game_thread_name(const OSThread* t) {
         std::string name = "[Game] ";
@@ -677,14 +629,6 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
     // Force wasapi on Windows, as there seems to be some issue with sample queueing with directsound currently.
     SDL_setenv("SDL_AUDIODRIVER", "wasapi", true);
-#endif
-
-#if defined(__linux__) && defined(RECOMP_FLATPAK)
-    // When using Flatpak, applications tend to launch from the home directory by default.
-    // Mods might use the current working directory to store the data, so we switch it to a directory
-    // with persistent data storage and write permissions under Flatpak to ensure it works.
-    std::error_code ec;
-    std::filesystem::current_path("/var/data", ec);
 #endif
 
     // Initialize native file dialogs.

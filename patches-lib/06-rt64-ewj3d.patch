@@ -1,15 +1,13 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -118,8 +118,11 @@
+@@ -118,8 +118,9 @@
  # Texture cache size shared by the shaders (via DXC -D) and the C++ descriptor
  # sets (via target_compile_definitions below).
  if (ANDROID)
 -    # Mobile drivers choke on huge variable-count descriptor arrays.
 -    set (RT64_TEXTURE_CACHE_SIZE 1024)
 +    # Fixed-size array on Android (mobile drivers choke on variable-count ones).
-+    # Earthworm Jim 3D's hub uses ~200 slots; 8192 matches desktop and stays far
-+    # under Mali-G57's limit. (Its wrong textures came from upload sync, not this.)
-+    # Mali-G57 allows 500000 sampled images per stage.
++    # 8192 matches desktop and stays far under Mali-G57's 500000 sampled images per stage.
 +    set (RT64_TEXTURE_CACHE_SIZE 8192)
  else()
      set (RT64_TEXTURE_CACHE_SIZE 8192)
@@ -48,35 +46,14 @@
          }
  
          if (!signalSemaphoreVector.empty()) {
-@@ -5013,6 +5018,8 @@
+@@ -5013,6 +5018,7 @@
  
          // Fill capabilities.
          capabilities.geometryShader = deviceFeatures.features.geometryShader;
 +        capabilities.dualSrcBlend = (deviceFeatures.features.dualSrcBlend != VK_FALSE);
-+        appendVulkanDeviceDiagnostic("Vulkan feature dualSrcBlend=%d.\n", capabilities.dualSrcBlend ? 1 : 0);
          capabilities.raytracing = rayTracingSupported;
          capabilities.raytracingStateUpdate = false;
          capabilities.sampleLocations = (sampleLocationProperties.sampleLocationSampleCounts != 0);
---- a/src/gbi/rt64_gbi_f3dex.cpp
-+++ b/src/gbi/rt64_gbi_f3dex.cpp
-@@ -4,6 +4,8 @@
- 
- #include "rt64_gbi_f3dex.h"
- 
-+#include <cstdio>
-+
- #include "hle/rt64_interpreter.h"
- 
- #include "rt64_gbi_extended.h"
-@@ -47,6 +49,8 @@
-         }
-         
-         void loadUCode(State *state, DisplayList **dl) {
-+            fprintf(stderr, "EWJ3D: G_LOAD_UCODE in display list at rdram 0x%08X: w0 0x%08X w1 0x%08X half1 0x%08X\n",
-+                uint32_t(reinterpret_cast<const uint8_t *>(*dl) - state->RDRAM), (*dl)->w0, (*dl)->w1, state->microcode.half1);
-             state->ext.interpreter->loadUCodeGBI((*dl)->w1, state->microcode.half1, false);
-         }
- 
 --- a/src/hle/rt64_application.cpp
 +++ b/src/hle/rt64_application.cpp
 @@ -321,7 +321,7 @@
@@ -90,48 +67,15 @@
          // Enable present wait if supported by the device. We specify a max latency of 1 as we use it to wait right before the next
 --- a/src/hle/rt64_interpreter.cpp
 +++ b/src/hle/rt64_interpreter.cpp
-@@ -5,10 +5,40 @@
+@@ -5,6 +5,7 @@
  #include "rt64_interpreter.h"
  
  #include <cassert>
 +#include <cstdio>
-+#include <cstdlib>
-+#include <string>
-+#include <unistd.h>
  
  //#define DUMP_DISPLAY_LISTS
  
- namespace RT64 {
-+    // EWJ3D diagnostics: remember the last display list commands so the path into a bad address can be printed.
-+    namespace {
-+        struct EWJ3DTraceEntry { uint32_t address; uint32_t w0; uint32_t w1; };
-+        constexpr uint32_t EWJ3DTraceSize = 320;
-+        uint32_t ewj3dSinceControl = 0;
-+        uint32_t ewj3dUnknownSinceControl = 0;
-+        EWJ3DTraceEntry ewj3dTrace[EWJ3DTraceSize];
-+        uint32_t ewj3dTraceCursor = 0;
-+        uint32_t ewj3dTraceDumps = 0;
-+        uint32_t ewj3dTaskStart = 0;
-+
-+        void ewj3dDumpTrace(const char *reason) {
-+            if (ewj3dTraceDumps >= 1) {
-+                return;
-+            }
-+
-+            ewj3dTraceDumps++;
-+            fprintf(stderr, "EWJ3D: display list trace (%s), task list started at 0x%08X, oldest first:\n", reason, ewj3dTaskStart);
-+            for (uint32_t i = 0; i < EWJ3DTraceSize; i++) {
-+                const EWJ3DTraceEntry &e = ewj3dTrace[(ewj3dTraceCursor + i) % EWJ3DTraceSize];
-+                if ((e.address | e.w0 | e.w1) != 0) {
-+                    fprintf(stderr, "EWJ3D:   0x%08X: %08X %08X\n", e.address, e.w0, e.w1);
-+                }
-+            }
-+        }
-+    }
-     static FILE *displayListFp = nullptr;
- 
-     // Interpreter
-@@ -32,10 +62,18 @@
+@@ -32,10 +33,17 @@
          const uint32_t maskedTextAddress = textAddress & AddressMask;
          const uint32_t maskedDataAddress = dataAddress & AddressMask;
          if ((UCode.textAddress != maskedTextAddress) || (UCode.dataAddress != maskedDataAddress)) {
@@ -147,50 +91,14 @@
 +                // without one (which crashes on the next command), and say what was asked for.
 +                fprintf(stderr, "EWJ3D: unknown microcode requested (text 0x%08X data 0x%08X, %s); keeping the current one.\n",
 +                    textAddress, dataAddress, resetFromTask ? "from task" : "from display list");
-+                ewj3dDumpTrace("unknown microcode");
 +            }
  
              UCode.textAddress = maskedTextAddress;
              UCode.dataAddress = maskedDataAddress;
-@@ -165,13 +203,83 @@
-         // Check RDRAM if required.
-         state->checkRDRAM();
- 
-+        // EWJ3D diagnostics: when the marker file exists in the app folder, save the memory this frame is read from
-+        // (once per run) so the frame can be decoded off the device.
-+        {
-+            static const char *ewj3dFolder = getenv("APP_FOLDER_PATH");
-+            static uint32_t ewj3dDumpCheck = 0;
-+            static bool ewj3dDumped = false;
-+            if ((ewj3dFolder != nullptr) && !ewj3dDumped && ((ewj3dDumpCheck++ % 8) == 0)) {
-+                const std::string marker = std::string(ewj3dFolder) + "/ewj3d_dump_frame";
-+                if (access(marker.c_str(), F_OK) == 0) {
-+                    ewj3dDumped = true;
-+                    remove(marker.c_str());
-+                    const std::string path = std::string(ewj3dFolder) + "/ewj3d_frame_rdram.bin";
-+                    FILE *fp = fopen(path.c_str(), "wb");
-+                    if (fp != nullptr) {
-+                        fwrite(state->RDRAM, 1, 0x800000, fp);
-+                        fclose(fp);
-+                    }
-+
-+                    fprintf(stderr, "EWJ3D: frame dump: display list 0x%08X, segments", dlStartAdddress);
-+                    for (uint32_t i = 0; i < 16; i++) {
-+                        fprintf(stderr, " %08X", state->rsp->segments[i]);
-+                    }
-+
-+                    fprintf(stderr, "\n");
-+                }
-+            }
-+        }
-+
-         // Run the command interpreter.
+@@ -169,7 +177,21 @@
          DisplayList *dl = dlStart;
          uint8_t opCode;
          GBIFunction func;
-+        ewj3dTaskStart = dlStartAdddress;
-+        ewj3dSinceControl = 0;
-+        ewj3dUnknownSinceControl = 0;
 +        // EWJ3D: nothing bounded this walk except a G_ENDDL, so a list whose pointer wandered into data ran memory as
 +        // commands until the process died. Abandon the frame instead when the pointer leaves RDRAM or the list is
 +        // far longer than any real one. (Command ceiling as in ogdanimal/rt64 1c7d79d.)
@@ -203,75 +111,15 @@
 +            if ((ewj3dDlBytes < ewj3dRamStart) || (ewj3dDlBytes > ewj3dRamEnd) || (++ewj3dCommandCount > EWJ3DMaxCommands)) {
 +                fprintf(stderr, "EWJ3D: display list from 0x%08X abandoned (%s after %llu commands).\n", dlStartAdddress,
 +                    (ewj3dCommandCount > EWJ3DMaxCommands) ? "no end" : "left RDRAM", (unsigned long long)(ewj3dCommandCount));
-+                ewj3dDumpTrace("abandoned list");
 +                break;
 +            }
 +
              opCode = (dl->w0 >> 24);
  
-+            {
-+                // Record list calls, returns and branches, the first commands after each of them, and the
-+                // first command of each run the current microcode has no handler for.
-+                const bool controlOp = (opCode == 0x06) || (opCode == 0xB8) || (opCode == 0xB0) || (opCode == 0xAF);
-+                const bool unknownOp = (hleGBI->map[opCode] == nullptr);
-+                const bool record = controlOp || (ewj3dSinceControl < 3) || (unknownOp && (ewj3dUnknownSinceControl == 0));
-+                if (unknownOp) {
-+                    ewj3dUnknownSinceControl++;
-+                }
-+
-+                if (record) {
-+                    EWJ3DTraceEntry &traceEntry = ewj3dTrace[ewj3dTraceCursor];
-+                    traceEntry.address = uint32_t(reinterpret_cast<const uint8_t *>(dl) - state->RDRAM);
-+                    traceEntry.w0 = dl->w0;
-+                    traceEntry.w1 = dl->w1;
-+                    ewj3dTraceCursor = (ewj3dTraceCursor + 1) % EWJ3DTraceSize;
-+                }
-+
-+                ewj3dSinceControl = controlOp ? 0 : (ewj3dSinceControl + 1);
-+                if (controlOp) {
-+                    ewj3dUnknownSinceControl = 0;
-+                }
-+            }
-+
              if ((extendedOpCode != 0) && (opCode == extendedOpCode)) {
-                 extendedFunction(state, &dl);
-             }
 --- a/src/hle/rt64_state.cpp
 +++ b/src/hle/rt64_state.cpp
-@@ -1,3 +1,10 @@
-+#include <algorithm>
-+#include <cstring>
-+#include <chrono>
-+#include <cstdio>
-+#include <cstdlib>
-+#include <string>
-+#include <unistd.h>
- //
- // RT64
- //
-@@ -639,6 +646,21 @@
-                 return;
-             }
- 
-+            // EWJ3D test switch: marker file ewj3d_no_raw_tmem makes every tile use a decoded
-+            // texture instead of the shader's raw TMEM path (sample size capped at 1024).
-+            static int ewj3dNoRawTMEM = -1;
-+            if (ewj3dNoRawTMEM < 0) {
-+                const char *folder = getenv("APP_FOLDER_PATH");
-+                ewj3dNoRawTMEM = (folder != nullptr) && (access((std::string(folder) + "/ewj3d_no_raw_tmem").c_str(), F_OK) == 0);
-+                fprintf(stderr, "EWJ3D: raw TMEM path %s.\n", ewj3dNoRawTMEM ? "off (test switch)" : "on");
-+            }
-+
-+            if (ewj3dNoRawTMEM && callTile.rawTMEM) {
-+                callTile.rawTMEM = false;
-+                callTile.sampleWidth = std::min<uint16_t>(callTile.sampleWidth, 1024);
-+                callTile.sampleHeight = std::min<uint16_t>(callTile.sampleHeight, 1024);
-+            }
-+
-             if (!callTile.tileCopyUsed) {
-                 if (callTile.tmemHashOrID != 0) {
-                     textureManager.uploadEmpty(this, ext.textureCache, workload.submissionFrame, callTile.sampleWidth, callTile.sampleHeight, callTile.tmemHashOrID);
-@@ -649,6 +671,11 @@
+@@ -649,6 +649,11 @@
                  else {
                      callTile.tmemHashOrID = textureManager.uploadTexture(this, callTile.loadTile, ext.textureCache, workload.submissionFrame, callTile.sampleWidth, callTile.sampleHeight, callTile.tlut);
                  }
@@ -285,37 +133,26 @@
                  struct ReinterpretHashData {
 --- a/src/hle/rt64_workload_queue.cpp
 +++ b/src/hle/rt64_workload_queue.cpp
-@@ -2,6 +2,9 @@
+@@ -2,6 +2,7 @@
  // RT64
  //
  
 +#include <unordered_set>
-+#include <chrono>
-+#include <algorithm>
  #include "rt64_workload_queue.h"
  
  #include "common/rt64_thread.h"
-@@ -301,6 +304,8 @@
-         const bool usingMSAA = (targetManager.multisampling.sampleCount > 1);
- 
-         rendererCPUProfiler.start();
-+        const auto ewj3dRenderStart = std::chrono::steady_clock::now();
-+        double ewj3dGpuMs = 0.0;
- 
-         const bool aspectRatioAdjustment = (abs(workloadConfig.aspectRatioScale - 1.0f) > 1e-6f);
-         const bool processProjections = aspectRatioAdjustment || prevFrame.matched|| curFrame.isDebuggerCameraEnabled(*this);
-@@ -369,6 +374,10 @@
+@@ -368,6 +369,10 @@
+         if ((overrideTarget != nullptr) && !usingMSAA) {
              targetManager.setOverride(overrideTargetKey, overrideTarget);
          }
- 
++
 +        // EWJ3D: colour targets whose side margins were already blacked out for this rendered frame.
 +        thread_local std::unordered_set<RenderTarget *> ewj3dMarginsCleared;
 +        ewj3dMarginsCleared.clear();
-+
+ 
          for (uint32_t w = 0; w < curFrame.workloads.size(); w++) {
              Workload &workload = workloads[curFrame.workloads[w]];
- 
-@@ -594,6 +603,10 @@
+@@ -594,6 +599,10 @@
              ext.textureCache->incrementLock();
  
              // Reset the texture cache vectors for the framebuffer renderer.
@@ -326,7 +163,7 @@
              framebufferRenderer->updateTextureCache(ext.textureCache);
  
              for (uint32_t f = 0; f < fbPairCount; f++) {
-@@ -749,6 +762,12 @@
+@@ -749,6 +758,12 @@
                          }
                      }
  
@@ -339,134 +176,33 @@
                      bool depthFormatUpdated = false;
                      bool depthFbChanged = false;
                      bool depthFbTypeChanged = false;
-@@ -848,6 +867,7 @@
-             queryPool->queryResults();
-             const uint64_t *frameTimestamps = queryPool->getResults();
-             rendererGPUProfiler.log(double(frameTimestamps[1] - frameTimestamps[0]) / 1000000.0);
-+            ewj3dGpuMs = double(frameTimestamps[1] - frameTimestamps[0]) / 1000000.0;
- 
-             // Indicate to the texture cache it's safe to delete the textures if no locks are active.
-             ext.textureCache->decrementLock();
-@@ -861,6 +881,39 @@
+@@ -861,6 +876,7 @@
          rendererCPUProfiler.end();
          rendererCPUProfiler.log();
          rendererCPUProfiler.reset();
 +
-+        {
-+            // EWJ3D perf: one line every two seconds saying where the rendered frames spent their time.
-+            static auto perfLast = std::chrono::steady_clock::now();
-+            static uint32_t perfFrames = 0, perfFbPairs = 0, perfCalls = 0, perfVerts = 0, perfFbOps = 0, perfFbChanges = 0;
-+            static double perfCpuSum = 0.0, perfCpuMax = 0.0, perfGpuSum = 0.0, perfGpuMax = 0.0;
-+            const auto perfNow = std::chrono::steady_clock::now();
-+            const double cpuMs = std::chrono::duration<double, std::milli>(perfNow - ewj3dRenderStart).count();
-+            perfFrames++;
-+            perfCpuSum += cpuMs; perfCpuMax = std::max(perfCpuMax, cpuMs);
-+            perfGpuSum += ewj3dGpuMs; perfGpuMax = std::max(perfGpuMax, ewj3dGpuMs);
-+            for (uint32_t workloadIndex : curFrame.workloads) {
-+                const Workload &perfWorkload = workloads[workloadIndex];
-+                perfFbPairs += perfWorkload.fbPairCount;
-+                perfCalls += perfWorkload.gameCallCount;
-+                perfVerts += perfWorkload.drawData.vertexCount();
-+                perfFbChanges += uint32_t(perfWorkload.fbChangePool.changesMap.size());
-+                for (uint32_t f = 0; f < perfWorkload.fbPairCount; f++) {
-+                    perfFbOps += uint32_t(perfWorkload.fbPairs[f].startFbOperations.size() + perfWorkload.fbPairs[f].endFbOperations.size());
-+                }
-+            }
-+
-+            const double perfElapsed = std::chrono::duration<double>(perfNow - perfLast).count();
-+            if (perfElapsed >= 2.0) {
-+                const double n = double(perfFrames);
-+                fprintf(stderr, "EWJ3D perf: render %.1f/s | wall avg %.1f max %.1f ms | gpu avg %.1f max %.1f ms | per frame: fbpairs %.1f calls %.0f verts %.0f fbops %.1f fbchanges %.1f | scale %.2fx%.2f msaa %u\n",
-+                    n / perfElapsed, perfCpuSum / n, perfCpuMax, perfGpuSum / n, perfGpuMax, perfFbPairs / n, perfCalls / n, perfVerts / n, perfFbOps / n, perfFbChanges / n,
-+                    float(workloadConfig.resolutionScale.x), float(workloadConfig.resolutionScale.y), uint32_t(targetManager.multisampling.sampleCount));
-+                perfLast = perfNow;
-+                perfFrames = perfFbPairs = perfCalls = perfVerts = perfFbOps = perfFbChanges = 0;
-+                perfCpuSum = perfCpuMax = perfGpuSum = perfGpuMax = 0.0;
-+            }
-+        }
  #   endif
      }
  
 --- a/src/render/rt64_framebuffer_renderer.cpp
 +++ b/src/render/rt64_framebuffer_renderer.cpp
-@@ -1,3 +1,5 @@
-+#include <chrono>
-+#include <cstdio>
- //
- // RT64
- //
-@@ -216,6 +218,7 @@
-         textureCacheTextures = textureCache->textureMap.textures;
-         textureCacheTextureReplacements = textureCache->textureMap.textureReplacements;
-         textureCacheFreeSpaces = textureCache->textureMap.freeSpaces;
-+        textureCacheHashes = textureCache->textureMap.hashes;
-         textureCacheSize = static_cast<uint32_t>(textureCacheTextures.size());
-         textureCacheGlobalVersion = textureCache->textureMap.globalVersion;
-         textureCacheReplacementMapEnabled = textureCache->textureMap.replacementMapEnabled;
-@@ -223,6 +226,9 @@
-         dynamicTextureBarrierVector.clear();
-     }
- 
-+    static uint64_t ewj3dTilesMissing = 0;
-+    static uint64_t ewj3dTilesStale = 0;
-+
-     void FramebufferRenderer::createGPUTiles(const DrawCallTile *callTiles, uint32_t callTileCount, interop::GPUTile *dstGPUTiles, const FramebufferManager *fbManager, 
-         TextureCache *textureCache, uint64_t submissionFrame)
-     {
-@@ -258,7 +264,14 @@
-                 bool textureReplaced = false;
-                 bool hasMipmaps = false;
-                 bool shiftedByHalf = false;
--                textureCache->useTexture(callTile.tmemHashOrID, submissionFrame, textureIndex, gpuTile.tcScale, gpuTile.textureDimensions, textureReplaced, hasMipmaps, shiftedByHalf);
-+                const bool ewj3dFound = textureCache->useTexture(callTile.tmemHashOrID, submissionFrame, textureIndex, gpuTile.tcScale, gpuTile.textureDimensions, textureReplaced, hasMipmaps, shiftedByHalf);
-+                ewj3dTilesMissing += ewj3dFound ? 0 : 1;
-+
-+                // EWJ3D: a texture that entered the cache after this frame's snapshot sits in a slot
-+                // whose shader descriptor still shows an older texture (wrong image or noise).
-+                if (ewj3dFound && ((textureIndex >= textureCacheHashes.size()) || (textureCacheHashes[textureIndex] != callTile.tmemHashOrID))) {
-+                    ewj3dTilesStale++;
-+                }
- 
-                 // Describe the GPU tile for a regular texture.
-                 gpuTile.ulScale.x = gpuTile.tcScale.x;
-@@ -270,6 +283,22 @@
+@@ -270,6 +270,7 @@
                  gpuTile.flags.highRes = textureReplaced;
                  gpuTile.flags.fromCopy = false;
                  gpuTile.flags.rawTMEM = !textureReplaced && callTile.rawTMEM;
 +
-+                // EWJ3D: count tiles sampled through raw TMEM (reported every two seconds).
-+                {
-+                    static uint64_t ewj3dRaw = 0, ewj3dAll = 0;
-+                    static auto ewj3dLast = std::chrono::steady_clock::now();
-+                    ewj3dAll++;
-+                    ewj3dRaw += gpuTile.flags.rawTMEM ? 1 : 0;
-+                    const auto now = std::chrono::steady_clock::now();
-+                    if (now - ewj3dLast > std::chrono::seconds(2)) {
-+                        fprintf(stderr, "EWJ3D tiles: %llu of %llu sampled from raw TMEM, %llu not found in the cache (drawn with slot 0), %llu newer than the frame's snapshot, %u cache slots.\n", (unsigned long long)ewj3dRaw, (unsigned long long)ewj3dAll, (unsigned long long)ewj3dTilesMissing, (unsigned long long)ewj3dTilesStale, textureCacheSize);
-+                        ewj3dRaw = ewj3dAll = 0;
-+                        ewj3dTilesMissing = 0;
-+                        ewj3dTilesStale = 0;
-+                        ewj3dLast = now;
-+                    }
-+                }
                  gpuTile.flags.hasMipmaps = hasMipmaps;
                  gpuTile.flags.shiftedByHalf = shiftedByHalf;
              }
-@@ -381,6 +410,13 @@
+@@ -381,6 +382,7 @@
          descCommonSet->setBuffer(descCommonSet->RDPTiles, drawBuffers->rdpTilesBuffer.get(), RenderBufferStructuredView(sizeof(interop::RDPTile)));
          descCommonSet->setBuffer(descCommonSet->GPUTiles, drawBuffers->gpuTilesBuffer.get(), RenderBufferStructuredView(sizeof(interop::GPUTile)));
          descCommonSet->setBuffer(descCommonSet->DynamicRenderParams, drawBuffers->renderParamsBuffer.get(), RenderBufferStructuredView(sizeof(interop::RenderParams)));
 +
-+        // EWJ3D: report (once) if the cache outgrows the shader's texture array.
-+        static bool ewj3dOverflowLogged = false;
-+        if (!ewj3dOverflowLogged && (textureCacheSize > uint32_t(RT64_TEXTURE_CACHE_SIZE))) {
-+            ewj3dOverflowLogged = true;
-+            fprintf(stderr, "EWJ3D: texture cache overflow: %u textures, array holds %u.\n", textureCacheSize, uint32_t(RT64_TEXTURE_CACHE_SIZE));
-+        }
  
          // Make sure the versions vector matches the texture cache size.
          descriptorTextureVersions.resize(textureCacheSize, 0);
-@@ -1680,8 +1716,20 @@
+@@ -1680,8 +1682,20 @@
                              break;
                          }
  
@@ -488,16 +224,6 @@
                          bool usesViewport = (proj.type == Projection::Type::Perspective) || (proj.type == Projection::Type::Orthographic);
                          if (usesViewport) {
                              triangles.scissor = viewportScissorIntersection(viewportClip, triangles.scissor);
---- a/src/render/rt64_framebuffer_renderer.h
-+++ b/src/render/rt64_framebuffer_renderer.h
-@@ -63,6 +63,7 @@
-         std::vector<Texture *> textureCacheTextures;
-         std::vector<Texture *> textureCacheTextureReplacements;
-         std::vector<uint32_t> textureCacheFreeSpaces;
-+        std::vector<uint64_t> textureCacheHashes;
-         uint32_t textureCacheSize = 0;
-         uint32_t textureCacheGlobalVersion = 0;
-         bool textureCacheReplacementMapEnabled = false;
 --- a/src/render/rt64_raster_shader.h
 +++ b/src/render/rt64_raster_shader.h
 @@ -21,7 +21,13 @@

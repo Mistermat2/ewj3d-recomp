@@ -37,6 +37,40 @@ hashes differ before conversion. European (PAL) and other versions have differen
 
 Performance is good on this device. Other arm64 Android devices with Vulkan should work but have not been tested.
 
+## First run
+
+1. Install the APK and open it.
+2. The first time, the launcher asks for the ROM: pick your `.z64`, `.v64` or `.n64` file. It is copied into the
+   app's folder and checked against the table above.
+3. The game starts on its own as soon as the ROM is accepted. From then on the app goes straight to the game.
+
+If the ROM is removed or no longer matches, the launcher shows up again to ask for it. To open the launcher on
+purpose (mods, another ROM), create an empty file `ewj3d_show_launcher` in
+`Android/data/io.github.ewj3drecomp/files`.
+
+## Controls
+
+The standard N64 layout on an Xbox-style pad; everything can be rebound in the Controls menu.
+
+| Pad | N64 | In the game |
+| --- | --- | --- |
+| Left stick | Stick | Move |
+| A / B | A / B | As on the N64 |
+| Left trigger | Z | As on the N64 |
+| LB | L | As on the N64 |
+| Right trigger | R | Keeps the camera behind Jim |
+| Right stick | C buttons | Camera (left / right turn while held) |
+| Right trigger + right stick up (or R3) | R + C-Up | Aim |
+| D-pad up | D-Up | Next weapon that has ammo |
+| Start | Start | Pause |
+
+## Widescreen
+
+With Aspect Ratio set to Expand, the picture fills the screen and the game's 2D and culling code is told how wide
+it is: sprites, particles, the sky and the menu backdrop reach the edges, and things at the edges are no longer
+dropped. The extra width is worked out from the screen's shape (64 extra pixels per side at 16:9, more on taller
+phones). With Aspect Ratio set to Original the game runs as on the console, in 4:3.
+
 ## What is in this repository, and what is not
 
 The game's code is not here. `RecompiledFuncs/`, `RecompiledPatches/` and `rsp/` are generated from your ROM
@@ -68,7 +102,7 @@ Added in this port: widescreen fixes (edge culling, sky, particles, menu backdro
 | `tools/gen_syms.py` | Builds `syms/*.toml` from the decomp's `symbol_addrs.txt` |
 | `ewj3d.us.toml` | N64Recomp config (stubs, renames) |
 | `aspMain.us.toml` | RSPRecomp config for the audio microcode |
-| `src/`, `include/`, `patches/` | Launcher and game glue (from the template) |
+| `src/`, `include/`, `patches/` | Launcher, game glue (from the template) and the game fixes in `src/game/` |
 | `src/android/`, `android/` | Android glue and Gradle project |
 | `scripts/setup_android_deps.sh` | Builds SDL2 and FreeType for Android |
 | `lib/` | N64ModernRuntime, rt64, RecompFrontend, SlotMap at the commits below, patched |
@@ -82,9 +116,9 @@ On top of those, apply the patches in `patches-lib/` (each from inside the libra
 | Patch | What it does |
 | --- | --- |
 | `05-rt64-single-source-blend-fallback` | Shader variants and blend state for GPUs without dual-source blending (Mali). From [ogdanimal/rt64](https://github.com/ogdanimal/rt64), branch `goemon-android`. |
-| `06-rt64-ewj3d` | Reports `dualSrcBlend` from the Vulkan device; one swap chain format for every pipeline (RGBA on Android, fixes swapped red/blue); black side margins outside the 4:3 picture in widescreen; full-width rectangle scissors widened like the 3D viewport; a bound on runaway display lists; a two-second timing line (`EWJ3D perf:`), a display-list trace and a one-shot frame dump used while debugging. |
+| `06-rt64-ewj3d` | Reports `dualSrcBlend` from the Vulkan device; one swap chain format for every pipeline (RGBA on Android, fixes swapped red/blue); texture upload synchronization for Mali (queue waits in every stage, CPU wait on the TMEM copy, texture snapshot after pending uploads, eviction that respects queued frames); black side margins outside the 4:3 picture in widescreen; full-width rectangle scissors widened like the 3D viewport; a bound on runaway display lists; MSAA without sample locations on Android. |
 | `07-N64ModernRuntime-ewj3d` | Counts the graphics tasks the renderer has read (`ewj3d_gfx_tasks_read`) and marks a task complete only after its display list was read. Used by `src/game/gfx_sync.cpp`. |
-| `08-RecompFrontend-ewj3d` | Launcher pipeline format on Android, controller GUID/mapping in the log, Android defaults (Original 2x resolution, render to RAM off), marker-file tuning switches. |
+| `08-RecompFrontend-ewj3d` | Launcher pipeline format on Android, controller GUID/mapping in the log, Android defaults (Original 2x resolution, render to RAM off, with a marker file to turn it back on). |
 
 Also in this tree:
 
@@ -96,21 +130,23 @@ Also in this tree:
   crashed when loading a save.
 - `src/game/camera_hold.cpp` plus a `[[patches.hook]]` turn the camera continuously while C-left / C-right is
   held (the original turns 45 degrees per press).
-- `src/game/widescreen_fixes.cpp` plus `[[patches.hook]]` entries: billboard sprites (marbles) are no longer
-  culled or clipped at the old 4:3 edges in widescreen (widened range, shifted rectangles undone with an RT64
-  rect offset), and the last tile row of image meshes (the title menu's spinning background) no longer loads
-  texels from before the image, which RT64 took for a framebuffer copy.
+- `src/game/widescreen_fixes.cpp` plus `[[patches.hook]]` entries: billboard sprites (marbles), particles, the sky
+  backdrop and the menu spiral reach the widened edges (widened range, shifted rectangles undone with an RT64
+  rect offset); the 3D offscreen tests for level pieces and objects are widened to match; objects are drawn up to
+  the far clip plane (7200) instead of 5600; and the last tile row of image meshes (the title menu's spinning
+  background) no longer loads texels from before the image, which RT64 took for a framebuffer copy. The amounts
+  follow the screen's shape and the Aspect Ratio setting.
+- `src/game/weapon_switch.cpp` plus two `[[patches.hook]]` entries: D-pad up calls the game's own weapon cycle
+  (next owned weapon with ammo). The game only offers it behind a cheat; no cheat is turned on.
 
-### Tuning switches
+### Marker files
 
 Empty files in the app's data folder (`Android/data/io.github.ewj3drecomp/files`), read at start:
 
 | File | Effect |
 | --- | --- |
-| `ewj3d_render_to_ram` | Turns RT64's render to RAM back on (off by default on Android: 30 -> 42 frames a second in the hub level on a Mali-G57 MC1). |
-| `ewj3d_no_render_to_ram` | Turns it off on other platforms. |
-| `ewj3d_no_force_branch` | Turns off RT64's forced F3DEX branch. |
-| `ewj3d_dump_frame` | Checked while running: saves the memory the next frame is drawn from to `ewj3d_frame_rdram.bin` (once per run). That file is game data; keep it out of the repository. |
+| `ewj3d_show_launcher` | Keeps the launcher open instead of going straight to the game. |
+| `ewj3d_render_to_ram` | Turns RT64's render to RAM back on (off by default on Android: 30 -> 42 frames a second in the hub level on a Mali-G57 MC1; this game looks the same without it). |
 
 ## Building (macOS host, Android target)
 

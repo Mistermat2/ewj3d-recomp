@@ -13,7 +13,6 @@ namespace ewj3d {
         }
     }
 
-    // TODO: Move loading configs to the runtime once we have a way to allow per-project customization.
     void init_config();
 };
 

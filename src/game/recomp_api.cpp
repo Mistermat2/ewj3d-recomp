@@ -48,7 +48,7 @@ extern "C" void recomp_get_gyro_deltas(uint8_t* rdram, recomp_context* ctx) {
     float* x_out = _arg<0, float*>(rdram, ctx);
     float* y_out = _arg<1, float*>(rdram, ctx);
 
-    // TODO: use controller number
+    // Single-player game: always the first controller.
     recompinput::get_gyro_deltas(0, x_out, y_out);
 }
 
@@ -131,7 +131,7 @@ extern "C" void recomp_get_right_analog_inputs(uint8_t* rdram, recomp_context* c
         return;
     }
 
-    // TODO: Use controller number.
+    // Single-player game: always the first controller.
     recompinput::get_right_analog(0, x_out, y_out);
 }
 
