@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="EWJ3DTheme" parent="android:style/Theme.Black.NoTitleBar.Fullscreen">
+        <!-- Transparent, not black, and deliberately so.
+
+             SDL's SurfaceView shows the game by punching a hole: it clears its
+             pixels and the window publishes a transparent-region hint. That hint
+             is built by subtracting each overlay view's FULL BOUNDS, not the
+             pixels it actually paints, so the 34dp toggle button cancels the hole
+             across its whole square even though the eye glyph only covers the
+             middle of it — and with the pad shown the region collapses to one
+             bounding box spanning the whole bottom of the screen.
+
+             Whatever the window paints in the cancelled area is what the player
+             sees. With a black windowBackground that is a black bar under the eye
+             and a black band under the pad. Transparent leaves nothing to show
+             through, so the game does. Pairs with the TRANSLUCENT window format
+             set in EWJ3DActivity.onCreate: the format allows blending, this
+             removes the thing that was being blended. -->
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
+</resources>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.ewj3drecomp.ewj3drecompiled</id>
+  
+  <name>Earthworm Jim: Recompiled</name>
+  <summary>Static recompilation of [Earthworm Jim] for PC.</summary>
+  
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0+</project_license>
+  
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+    <control>gamepad</control>
+  </supports>
+  
+  <description>
+    <p>
+      [Earthworm Jim]: Recompiled is a project that uses N64: Recompiled to statically recompile [Earthworm Jim] into a native port with many new features and enhancements. This project uses RT64 as the rendering engine to provide some of these enhancements.
+
+      The original game is required to run this project.
+
+      [https://github.com/User/EarthwormJim3DRecompiled]
+    </p>
+  </description>
+  
+  <launchable type="desktop-id">io.github.ewj3drecomp.ewj3drecompiled.desktop</launchable>
+</component>

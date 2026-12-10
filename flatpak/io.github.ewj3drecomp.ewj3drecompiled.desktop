@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Earthworm Jim: Recompiled
+Exec=/app/bin/EarthwormJim3DRecompiled
+Type=Application
+Icon=io.github.ewj3drecomp.ewj3drecompiled
+Categories=Game;
+Comment=Static recompilation of Earthworm Jim for PC.
+MimeType=x-scheme-handler/ewj3d

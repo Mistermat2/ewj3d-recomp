@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="EWJ3DTheme" parent="android:style/Theme.Black.NoTitleBar.Fullscreen">
+        <!-- Transparent, and it must stay in sync with values/styles.xml.
+             API 31+ loads THIS file, so a black windowBackground here silently
+             overrides the transparent one next door — which is exactly how the
+             black bar under the eye toggle and the band under the virtual pad
+             survived two rounds of "fixed". See values/styles.xml for why
+             transparent is the fix: SDL's transparent-region hint subtracts
+             each overlay's full bounds, and whatever the window paints in the
+             cancelled area is what the player sees.
+
+             The three windowSplashScreen* attributes below are why this file
+             exists at all. They apply before the surface is created, so black
+             is correct for them and they are not the bug. -->
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowSplashScreenBackground">@android:color/black</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_transparent</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/black</item>
+    </style>
+</resources>

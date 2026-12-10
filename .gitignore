@@ -1,0 +1,127 @@
+# VSCode file settings
+.vscode/settings.json
+.vscode/c_cpp_properties.json
+.vscode/launch.json
+
+# Input elf and rom files
+*.elf
+*.z64
+
+# Output C files
+RecompiledFuncs/
+RecompiledPatches/
+
+# Linux build output
+build/
+build-cmake/
+*.o
+
+# Flatpak build process
+repo/
+
+# Windows build output
+*.exe
+*.dll
+*.lib
+*.pdb
+
+# Nix build output
+/result/
+
+# User-specific files
+*.rsuser
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# Build results
+[Dd]ebug/
+[Dd]ebugPublic/
+[Rr]elease/
+[Rr]eleases/
+x64/
+x86/
+[Ww][Ii][Nn]32/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+out/
+
+# Visual Studio 2015/2017 cache/options directory
+.vs/
+vcpkg_installed/
+
+# clangd cache
+/.cache/
+
+# Runtime files
+imgui.ini
+rt64.log
+
+node_modules/
+
+# Recompiler Linux binary
+N64Recomp
+RSPRecomp
+.DS_Store
+
+# Controller mappings file
+gamecontrollerdb.txt
+
+# --- Earthworm Jim 3D recomp: local-only inputs and generated output ---
+# ROM and everything derived from it stay out of git
+*.n64
+*.v64
+rsp/*.cpp
+recomp.log
+patches/*.elf
+patches/*.bin
+patches/*.map
+patches/*.d
+# reference clones and vendored library checkouts
+ref/
+lib/N64ModernRuntime/
+lib/rt64/
+lib/RecompFrontend/
+lib/SlotMap/
+build-*/
+.DS_Store
+
+# Android build output
+android/.gradle/
+android/app/build/
+android/app/.cxx/
+android/local.properties
+build-android-deps/
+*.log
+N64Recomp
+RSPRecomp
+
+# Debug frame dumps (game memory)
+ewj3d_frame_rdram.bin
+
+# ewj3d-recomp: never commit the ROM or anything generated from it
+*.v64
+*.n64
+rsp/
+# Reference checkouts, local tool binaries, build trees and logs
+ref/
+/N64Recomp
+/RSPRecomp
+build-*/
+build-mac/
+*.log
+.DS_Store
+android/.gradle/
+android/local.properties
+android/app/build/
+android/app/.cxx/
+android/build/
+
+# Template CI workflows (desktop builds with secrets this project does not have)
+.github/workflows/

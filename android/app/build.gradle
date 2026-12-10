@@ -1,0 +1,127 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Based on the Gradle module of HarvestMoon64Recomp's Android port (GPL-3.0).
+final File repoRoot = rootProject.projectDir.parentFile
+final String androidSdk = System.getenv('ANDROID_HOME') ?: "${System.getProperty('user.home')}/Library/Android/sdk"
+// NDK version lives in gradle.properties (ewj3d.ndkVersion) so scripts/setup_android_deps.sh reads the same value.
+final String ewj3dNdkVersion = (project.findProperty('ewj3d.ndkVersion') ?: '28.2.13676358').toString()
+final String androidNdk = System.getenv('ANDROID_NDK_HOME') ?: "${androidSdk}/ndk/${ewj3dNdkVersion}"
+// Built by scripts/setup_android_deps.sh.
+final String sdl2Prefix = System.getenv('EWJ3D_ANDROID_SDL2_PREFIX') ?: "${repoRoot}/build-android-deps/SDL2-2.32.10-android-arm64"
+final String freetypePrefix = System.getenv('EWJ3D_ANDROID_FREETYPE_PREFIX') ?: "${repoRoot}/build-android-deps/freetype-2.13.3-android-arm64"
+// Host-runnable file_to_c (shader/asset embedding runs on the build machine). Built by the host CMake build.
+final String hostFileToC = System.getenv('EWJ3D_ANDROID_FILE_TO_C') ?: "${repoRoot}/build-mac/file_to_c"
+final File generatedJniLibsDir = layout.buildDirectory.dir('generated/jniLibs').get().asFile
+final File generatedProgramAssetsDir = layout.buildDirectory.dir('generated/programAssets').get().asFile
+
+android {
+    namespace 'io.github.ewj3drecomp'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'io.github.ewj3drecomp'
+        // API 28 floor: bionic gains aligned_alloc (SlotMap needs it) at 28.
+        minSdk 28
+        targetSdk 36
+        versionCode 1
+        versionName '0.1.0'
+
+        externalNativeBuild {
+            cmake {
+                abiFilters 'arm64-v8a'
+                targets 'main'
+                arguments \
+                    "-DANDROID_PLATFORM=android-28", \
+                    "-DCMAKE_POLICY_VERSION_MINIMUM=3.5", \
+                    "-DSDL2_DIR=${sdl2Prefix}/lib/cmake/SDL2", \
+                    "-DCMAKE_PREFIX_PATH=${sdl2Prefix};${freetypePrefix}", \
+                    "-DCMAKE_FIND_ROOT_PATH=${sdl2Prefix};${freetypePrefix}", \
+                    "-DFREETYPE_LIBRARY=${freetypePrefix}/lib/libfreetype.a", \
+                    "-DFREETYPE_INCLUDE_DIRS=${freetypePrefix}/include/freetype2", \
+                    "-DZSTD_BUILD_PROGRAMS=OFF", \
+                    "-DZSTD_BUILD_TESTS=OFF", \
+                    "-DZSTD_BUILD_DICTBUILDER=OFF", \
+                    "-DRT64_HOST_FILE_TO_C=${hostFileToC}"
+                cFlags '-O2', '-g', '-DNDEBUG'
+                cppFlags '-O2', '-g', '-DNDEBUG'
+            }
+        }
+    }
+
+    ndkVersion ewj3dNdkVersion
+
+    buildTypes {
+        release {
+            debuggable false
+            jniDebuggable false
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file('../../CMakeLists.txt')
+            version '3.31.6'
+        }
+    }
+
+    sourceSets {
+        main {
+            jniLibs.srcDirs = [generatedJniLibsDir]
+            assets.srcDirs = [generatedProgramAssetsDir]
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
+}
+
+void requirePath(File path, String message) {
+    if (!path.exists()) {
+        throw new GradleException("${message}: ${path}")
+    }
+}
+
+tasks.register('validateAndroidBuildEnvironment') {
+    group = 'verification'
+    description = 'Fail fast when the SDK/NDK, native dependency prefixes or generated sources are missing.'
+    doLast {
+        requirePath(file(androidSdk), 'ANDROID_HOME does not point at an Android SDK')
+        requirePath(new File(androidNdk, 'build/cmake/android.toolchain.cmake'), "Android NDK ${ewj3dNdkVersion} toolchain file is missing")
+        requirePath(new File(sdl2Prefix, 'lib/cmake/SDL2'), 'SDL2 prefix is missing its CMake config (run scripts/setup_android_deps.sh)')
+        requirePath(new File(sdl2Prefix, 'lib/libSDL2.so'), 'SDL2 prefix is missing libSDL2.so (run scripts/setup_android_deps.sh)')
+        requirePath(new File(freetypePrefix, 'lib/libfreetype.a'), 'FreeType prefix is missing libfreetype.a (run scripts/setup_android_deps.sh)')
+        requirePath(new File(repoRoot, 'RecompiledFuncs'), 'Generated RecompiledFuncs sources are missing (run ./N64Recomp ewj3d.us.toml)')
+        requirePath(new File(repoRoot, 'rsp/aspMain.cpp'), 'Generated rsp/aspMain.cpp is missing (run ./RSPRecomp aspMain.us.toml)')
+        requirePath(new File(repoRoot, 'RecompiledPatches/patches.c'), 'Generated RecompiledPatches/patches.c is missing (run the host build once)')
+        requirePath(new File(repoRoot, 'RecompiledPatches/patches_bin.c'), 'Generated RecompiledPatches/patches_bin.c is missing (run the host build once)')
+        requirePath(file(hostFileToC), 'Host file_to_c helper is missing (run the host build once)')
+    }
+}
+
+tasks.register('copySdl2JniLib', Copy) {
+    dependsOn tasks.named('validateAndroidBuildEnvironment')
+    from("${sdl2Prefix}/lib/libSDL2.so")
+    into(new File(generatedJniLibsDir, 'arm64-v8a'))
+}
+
+// The launcher's fonts, styles and controller database, extracted to app storage on first run.
+tasks.register('copyProgramAssets', Sync) {
+    dependsOn tasks.named('validateAndroidBuildEnvironment')
+    from('../../assets') {
+        into('program/assets')
+    }
+    from('../../recompcontrollerdb.txt') {
+        into('program')
+    }
+    into(generatedProgramAssetsDir)
+}
+
+tasks.named('preBuild') {
+    dependsOn tasks.named('copySdl2JniLib')
+    dependsOn tasks.named('copyProgramAssets')
+}

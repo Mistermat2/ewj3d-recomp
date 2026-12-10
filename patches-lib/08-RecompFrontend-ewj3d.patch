@@ -1,0 +1,109 @@
+--- a/recompinput/src/input_events.cpp
++++ b/recompinput/src/input_events.cpp
+@@ -75,6 +75,15 @@
+         SDL_ControllerDeviceEvent* controller_event = &event->cdevice;
+         SDL_GameController* controller = SDL_GameControllerOpen(controller_event->which);
+         printf("Controller added: %d\n", controller_event->which);
++        {
++            // EWJ3D: say which pad this is and which mapping SDL chose, so a missing binding can be seen in the log.
++            char guid_string[33] = {};
++            SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(controller_event->which), guid_string, sizeof(guid_string));
++            char *mapping_string = SDL_GameControllerMappingForDeviceIndex(controller_event->which);
++            const char *device_name = SDL_GameControllerNameForIndex(controller_event->which);
++            printf("EWJ3D: controller guid %s name \"%s\" mapping %s\n", guid_string, device_name != nullptr ? device_name : "", mapping_string != nullptr ? mapping_string : "(none)");
++            SDL_free(mapping_string);
++        }
+         if (controller != nullptr) {
+             printf("  Instance ID: %d\n", SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller)));
+             printf("  Path: %s\n", SDL_JoystickPath(SDL_GameControllerGetJoystick(controller)));
+--- a/recompui/src/config/ui_config_tab_graphics.cpp
++++ b/recompui/src/config/ui_config_tab_graphics.cpp
+@@ -237,7 +237,14 @@
+                 "Resolution",
+                 "Sets the output resolution of the game. <recomp-color primary>Original</recomp-color> matches the game's original 240p resolution. <recomp-color primary>Original 2x</recomp-color> will render at 480p. <recomp-color primary>Auto</recomp-color> will scale based on the game window's resolution.",
+                 resolution_options,
++#if defined(__ANDROID__)
++                // EWJ3D: "Auto" rounds up to a whole multiple of 240p that covers the screen (5x, about 2134x1200 on a
++                // 1080p panel), which a handheld's GPU cannot fill at speed. Measured on a Mali-G57 MC1 in the hub level:
++                // 16 frames a second at Auto, 42 at Original 2x.
++                ultramodern::renderer::Resolution::Original2x
++#else
+                 ultramodern::renderer::Resolution::Auto
++#endif
+             );
+             {
+                 config.add_option_change_callback(
+--- a/recompui/src/renderer/rt64_render_context.cpp
++++ b/recompui/src/renderer/rt64_render_context.cpp
+@@ -1,3 +1,5 @@
++#include <cstdlib>
++#include <filesystem>
+ #include <memory>
+ #include <cstring>
+ #include <variant>
+@@ -283,6 +285,35 @@
+     app->enhancementConfig.textureLOD.scale = true;
+     // Set the target presentation mode.
+     app->enhancementConfig.presentation.mode = to_rt64(presentation_mode);
++    // EWJ3D tuning switches, read from marker files in the app folder so a setting can be tried on the device
++    // without a new build.
++    {
++        // Render to RAM makes the renderer draw every frame a second time at the console's resolution and copy it
++        // back into the game's memory, waiting for the GPU each time. This game's title, menu and levels look the
++        // same without it, and on a Mali-G57 MC1 the wait is a third of the frame (30 -> 42 frames a second in the
++        // hub level), so it is off on Android unless asked for.
++#if defined(__ANDROID__)
++        bool render_to_ram = false;
++#else
++        bool render_to_ram = true;
++#endif
++        if (const char *tuning_folder = std::getenv("APP_FOLDER_PATH")) {
++            std::error_code tuning_ec;
++            if (std::filesystem::exists(std::filesystem::path(tuning_folder) / "ewj3d_render_to_ram", tuning_ec)) {
++                render_to_ram = true;
++            }
++            if (std::filesystem::exists(std::filesystem::path(tuning_folder) / "ewj3d_no_render_to_ram", tuning_ec)) {
++                render_to_ram = false;
++            }
++            if (std::filesystem::exists(std::filesystem::path(tuning_folder) / "ewj3d_no_force_branch", tuning_ec)) {
++                app->enhancementConfig.f3dex.forceBranch = false;
++                fprintf(stderr, "EWJ3D: tuning: F3DEX forced branch off.\n");
++            }
++        }
++
++        app->emulatorConfig.framebuffer.renderToRAM = render_to_ram;
++        fprintf(stderr, "EWJ3D: tuning: render to RAM %s.\n", render_to_ram ? "on" : "off");
++    }
+     // Pick an API if the user has set an override.
+     switch (cur_config.api_option) {
+         case ultramodern::renderer::GraphicsApi::D3D12:
+@@ -318,7 +349,13 @@
+ 
+     // Check if the selected device actually supports MSAA sample positions and MSAA for for the formats that will be used
+     // and downgrade the configuration accordingly.
+-    if (app->device->getCapabilities().sampleLocations) {
++#if defined(__ANDROID__)
++    // EWJ3D: RT64 is built to use standard sample positions on Android (see SAMPLE_LOCATIONS_REQUIRED).
++    const bool msaa_usable = true;
++#else
++    const bool msaa_usable = app->device->getCapabilities().sampleLocations;
++#endif
++    if (msaa_usable) {
+         plume::RenderSampleCounts color_sample_counts = app->device->getSampleCountsSupported(plume::RenderFormat::R8G8B8A8_UNORM);
+         plume::RenderSampleCounts depth_sample_counts = app->device->getSampleCountsSupported(plume::RenderFormat::D32_FLOAT);
+         plume::RenderSampleCounts common_sample_counts = color_sample_counts & depth_sample_counts;
+--- a/recompui/src/renderer/ui_renderer.cpp
++++ b/recompui/src/renderer/ui_renderer.cpp
+@@ -109,7 +109,12 @@
+     static constexpr uint32_t initial_index_buffer_size = 1024 * sizeof(int);
+     static constexpr plume::RenderFormat RmlTextureFormat = plume::RenderFormat::R8G8B8A8_UNORM;
+     static constexpr plume::RenderFormat RmlTextureFormatBgra = plume::RenderFormat::B8G8R8A8_UNORM;
++#if defined(__ANDROID__)
++    // Android surfaces offer RGBA, not BGRA; must match RT64::GetSwapChainFormat().
++    static constexpr plume::RenderFormat SwapChainFormat = plume::RenderFormat::R8G8B8A8_UNORM;
++#else
+     static constexpr plume::RenderFormat SwapChainFormat = plume::RenderFormat::B8G8R8A8_UNORM;
++#endif
+     static constexpr uint32_t RmlTextureFormatBytesPerPixel = RenderFormatSize(RmlTextureFormat);
+     static_assert(RenderFormatSize(RmlTextureFormatBgra) == RmlTextureFormatBytesPerPixel);
+     plume::RenderInterface* interface_;

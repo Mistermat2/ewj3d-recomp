@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- No permissions at all: data lives in getExternalFilesDir(null), which needs none,
+         and the ROM is imported through the system file picker. -->
+
+    <application
+        android:allowBackup="false"
+        android:hasCode="true"
+        android:icon="@mipmap/ic_launcher"
+        android:isGame="true"
+        android:label="Earthworm Jim 3D: Recompiled">
+        <!-- configChanges: everything the running game can survive without the Activity
+             being recreated (rotation, docking a controller, font scale...). -->
+        <activity
+            android:name="io.github.ewj3drecomp.EWJ3DActivity"
+            android:configChanges="density|fontScale|fontWeightAdjustment|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"
+            android:exported="true"
+            android:hardwareAccelerated="true"
+            android:label="Earthworm Jim 3D: Recompiled"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/EWJ3DTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
