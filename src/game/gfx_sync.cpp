@@ -22,9 +22,12 @@
 extern "C" void yield_self_1ms(uint8_t *rdram);
 extern "C" uint64_t ewj3d_gfx_tasks_read(void);
 extern "C" uint64_t ewj3d_gfx_tasks_submitted(void);
+extern "C" void ewj3d_pin_fast_cores(void); // thread_affinity.cpp
+extern "C" void ewj3d_frame_done(void);     // thread_affinity.cpp
 
 extern "C" void ewj3d_wait_gfx_task(uint8_t *rdram, recomp_context *ctx) {
     (void)ctx;
+    ewj3d_pin_fast_cores();
 
     // Graphics tasks the game has handed to the scheduler so far. The scheduler starts each of them exactly once and
     // in order, so this count and the renderer's count of tasks read refer to the same sequence. It is never rewound:
@@ -51,6 +54,7 @@ extern "C" void ewj3d_wait_gfx_task(uint8_t *rdram, recomp_context *ctx) {
                 consecutive_timeouts = 0;
             }
 
+            ewj3d_frame_done();
             return;
         }
 
@@ -58,4 +62,5 @@ extern "C" void ewj3d_wait_gfx_task(uint8_t *rdram, recomp_context *ctx) {
     }
 
     consecutive_timeouts = 0;
+    ewj3d_frame_done();
 }

@@ -69,7 +69,7 @@ void exit_error(const char* str, Ts ...args) {
     char message[1024];
     snprintf(message, sizeof(message), str, args...);
     fprintf(stderr, "%s", message);
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Earthworm Jim 3D: Recompiled", message, nullptr);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Earthworm Jim 3D", message, nullptr);
     assert(false);
         
     ultramodern::error_handling::quick_exit(__FILE__, __LINE__, __FUNCTION__);
@@ -127,7 +127,7 @@ ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callbacks_t::
     flags |= SDL_WINDOW_VULKAN;
 #endif
 
-    window = SDL_CreateWindow("Earthworm Jim 3D: Recompiled", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1600, 900,  flags);
+    window = SDL_CreateWindow("Earthworm Jim 3D", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1600, 900,  flags);
 
     if (window == nullptr) {
         exit_error("Failed to create window: %s\n", SDL_GetError());
@@ -290,6 +290,14 @@ bool reset_audio(uint32_t output_freq) {
         .callback = nullptr,
         .userdata = nullptr
     };
+
+    // Android can start the game again in the same process (the activity is destroyed and created again, for
+    // example when the app is closed and reopened from a launcher). The static device from the last run is
+    // still open then, and SDL refuses a second one ("Audio device already open"), so close it first.
+    if (audio_device != 0) {
+        SDL_CloseAudioDevice(audio_device);
+        audio_device = 0;
+    }
 
     audio_device = SDL_OpenAudioDevice(nullptr, false, &spec_desired, nullptr, 0);
     if (audio_device == 0) {

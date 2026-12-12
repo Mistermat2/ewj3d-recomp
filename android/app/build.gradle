@@ -44,8 +44,10 @@ android {
                     "-DZSTD_BUILD_TESTS=OFF", \
                     "-DZSTD_BUILD_DICTBUILDER=OFF", \
                     "-DRT64_HOST_FILE_TO_C=${hostFileToC}"
-                cFlags '-O2', '-g', '-DNDEBUG'
-                cppFlags '-O2', '-g', '-DNDEBUG'
+                // -O3 and scheduling tuned for the Cortex-A76 (the fast cores of the K56's T620). -mtune only
+                // changes instruction order, not the instruction set, so the APK still runs on any arm64 device.
+                cFlags '-O3', '-mtune=cortex-a76', '-g', '-DNDEBUG'
+                cppFlags '-O3', '-mtune=cortex-a76', '-g', '-DNDEBUG'
             }
         }
     }

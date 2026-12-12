@@ -256,7 +256,8 @@ extern "C" void ewj3d_spinning_backdrop_scale(uint8_t *rdram, recomp_context *ct
 // ---------------------------------------------------------------------------------------------
 
 // water_draw_surface (really the level object visibility test) 0x80038F24, 0x80038FE0,
-// 0x800390A0, 0x8003915C: $f0 = -1.0 or +1.0, compared against a corner's projected x.
+// 0x800390A0, 0x8003915C; and water_draw_ripples (animated objects: enemies, hedgehogs, cows) 0x8003999C, 0x80039A70, 0x80039B48, 0x80039C20:
+// $f0 = -1.0 or +1.0, compared against a projected x.
 extern "C" void ewj3d_level_cull_x(uint8_t *rdram, recomp_context *ctx) {
     ctx->f0.fl *= widescreen().cullWiden;
 }
@@ -268,13 +269,13 @@ extern "C" void ewj3d_objects_cull_x(uint8_t *rdram, recomp_context *ctx) {
 
 // ---------------------------------------------------------------------------------------------
 // Draw distance. game_draw stores the object cut distance D_800D417C each frame (5600, or 8000 in
-// some levels), below the 7200 far clip plane. Raise it to the far plane: further would need a
-// different projection.
+// some levels), below the 7200 far clip plane. Raise it to 6400, between the two: the full far
+// plane cost too much on the K56 (more of the level and more objects every frame).
 // ---------------------------------------------------------------------------------------------
 // game_draw 0x8003ABF0: $v0 = the cut distance, about to be stored.
 extern "C" void ewj3d_draw_distance(uint8_t *rdram, recomp_context *ctx) {
-    constexpr int32_t FarPlane = 7200;
-    if (int32_t(ctx->r2) < FarPlane) {
-        ctx->r2 = FarPlane;
+    constexpr int32_t DrawDistance = 6400;
+    if (int32_t(ctx->r2) < DrawDistance) {
+        ctx->r2 = DrawDistance;
     }
 }

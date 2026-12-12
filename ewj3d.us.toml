@@ -104,6 +104,27 @@ func = "game_draw"
 before_vram = 0x8003C68C
 text = "    { extern void ewj3d_particles_end(uint8_t* rdram, recomp_context* ctx); ewj3d_particles_end(rdram, ctx); }"
 
+# Animated objects (enemies, hedgehogs, cows...): water_draw_ripples is their visibility test, four +-1.0 tests in x.
+[[patches.hook]]
+func = "water_draw_ripples"
+before_vram = 0x8003999C
+text = "    { extern void ewj3d_level_cull_x(uint8_t* rdram, recomp_context* ctx); ewj3d_level_cull_x(rdram, ctx); }"
+
+[[patches.hook]]
+func = "water_draw_ripples"
+before_vram = 0x80039A70
+text = "    { extern void ewj3d_level_cull_x(uint8_t* rdram, recomp_context* ctx); ewj3d_level_cull_x(rdram, ctx); }"
+
+[[patches.hook]]
+func = "water_draw_ripples"
+before_vram = 0x80039B48
+text = "    { extern void ewj3d_level_cull_x(uint8_t* rdram, recomp_context* ctx); ewj3d_level_cull_x(rdram, ctx); }"
+
+[[patches.hook]]
+func = "water_draw_ripples"
+before_vram = 0x80039C20
+text = "    { extern void ewj3d_level_cull_x(uint8_t* rdram, recomp_context* ctx); ewj3d_level_cull_x(rdram, ctx); }"
+
 # Marbles write depth (with an alpha threshold) so the blob shadows drawn after them stay behind them.
 [[patches.hook]]
 func = "particles_draw"
@@ -167,3 +188,15 @@ text = "    { extern void ewj3d_weapon_switch_button(uint8_t* rdram, recomp_cont
 func = "input_update"
 before_vram = 0x8008471C
 text = "    { extern void ewj3d_weapon_switch_flag(uint8_t* rdram, recomp_context* ctx); ewj3d_weapon_switch_flag(rdram, ctx); }"
+
+# Drop model draws with an invalid segment before the frame is sent (src/game/dl_guard.cpp).
+[[patches.hook]]
+func = "pause_check_controller"
+before_vram = 0x8003A1F0
+text = "    { extern void ewj3d_dl_guard(uint8_t* rdram, recomp_context* ctx); ewj3d_dl_guard(rdram, ctx); }"
+
+# The default gun stays in hand when it runs dry, and refills (src/game/weapon_switch.cpp).
+[[patches.hook]]
+func = "player_select_weapon"
+before_vram = 0x80050AB8
+text = "    { extern int ewj3d_keep_default_gun(uint8_t* rdram, recomp_context* ctx); if (ewj3d_keep_default_gun(rdram, ctx)) { return; } }"
